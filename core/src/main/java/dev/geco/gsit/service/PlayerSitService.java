@@ -33,7 +33,7 @@ public class PlayerSitService {
 
     public PlayerSitService(GSitMain gSitMain) {
         this.gSitMain = gSitMain;
-        sitEntityStackCount = gSitMain.getVersionManager().isNewerOrVersion(1, 20, 2) ? 1 : 2;
+        sitEntityStackCount = gSitMain.getVersionService().isNewerOrVersion(1, 20, 2) ? 1 : 2;
     }
 
     public int getSitEntityStackCount() { return sitEntityStackCount; }
@@ -102,8 +102,7 @@ public class PlayerSitService {
             for(UUID passenger : passengers.getValue()) {
                 Entity passengerEntity = Bukkit.getEntity(passenger);
                 if(passengerEntity == null) continue;
-                if(!stopReason.isUsingEntityTask()) passengerEntity.remove();
-                else gSitMain.getTaskService().run(passengerEntity::remove, passengerEntity);
+                gSitMain.getTaskService().removeEntity(passengerEntity);
             }
             String key = source.getUniqueId().toString() + passengers.getKey();
             Long spawnTime = spawnTimes.get(key);
@@ -120,8 +119,7 @@ public class PlayerSitService {
             for(UUID vehicle : vehicles.getValue()) {
                 Entity vehicleEntity = Bukkit.getEntity(vehicle);
                 if(vehicleEntity == null) continue;
-                if(!stopReason.isUsingEntityTask()) vehicleEntity.remove();
-                else gSitMain.getTaskService().run(vehicleEntity::remove, vehicleEntity);
+                gSitMain.getTaskService().removeEntity(vehicleEntity);
             }
             String key = vehicles.getKey().toString() + source.getUniqueId();
             Long spawnTime = spawnTimes.get(key);

@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public class PoseService {
@@ -31,18 +32,21 @@ public class PoseService {
     private final GSitMain gSitMain;
     private final boolean available;
     private final HashMap<UUID, Pose> poses = new HashMap<>();
+    private final Set<Integer> posingEntityIds = ConcurrentHashMap.newKeySet();
     private final HashMap<Block, Set<Pose>> blockPoses = new HashMap<>();
     private final HashMap<PoseType, Integer> poseCount = new HashMap<>();
     private final HashMap<PoseType, Long> poseTime = new HashMap<>();
 
     public PoseService(GSitMain gSitMain) {
         this.gSitMain = gSitMain;
-        available = gSitMain.getVersionManager().isNewerOrVersion(1, 18);
+        available = gSitMain.getVersionService().isNewerOrVersion(1, 18);
     }
 
     public boolean isAvailable() { return available; }
 
     public HashMap<UUID, Pose> getAllPoses() { return poses; }
+
+    public boolean isEntityIdPosing(int entityId) { return posingEntityIds.contains(entityId); }
 
     public boolean isPlayerPosing(Player player) { return poses.containsKey(player.getUniqueId()); }
 
@@ -52,7 +56,10 @@ public class PoseService {
 
     public boolean isBlockWithPose(Block block) { return blockPoses.containsKey(block); }
 
-    public Set<Pose> getPosesByBlock(Block block) { return blockPoses.getOrDefault(block, Collections.emptySet()); }
+    public Set<Pose> getPosesByBlock(Block block) {
+        Set<Pose> blockPoseList = blockPoses.get(block);
+        return blockPoseList == null ? Collections.emptySet() : new HashSet<>(blockPoseList);
+    }
 
     public boolean kickPoseEntitiesFromBlock(Block block, Player player) {
         if(!isBlockWithPose(block)) return true;
@@ -83,6 +90,7 @@ public class PoseService {
 
         pose.spawn();
         poses.put(player.getUniqueId(), pose);
+        posingEntityIds.add(player.getEntityId());
         blockPoses.computeIfAbsent(block, b -> new HashSet<>()).add(pose);
         poseCount.merge(poseType, 1, Integer::sum);
         Bukkit.getPluginManager().callEvent(new PlayerPoseEvent(pose));
@@ -99,13 +107,17 @@ public class PoseService {
 
         Seat seat = pose.getSeat();
         Player player = pose.getPlayer();
-        blockPoses.remove(seat.getBlock());
+        Set<Pose> blockPoseList = blockPoses.get(seat.getBlock());
+        if(blockPoseList != null) {
+            blockPoseList.remove(pose);
+            if(blockPoseList.isEmpty()) blockPoses.remove(seat.getBlock());
+        }
         poses.remove(player.getUniqueId());
-        if(useSafeDismount) gSitMain.getSitService().handleSafeSeatDismount(seat);
+        posingEntityIds.remove(player.getEntityId());
+        if(useSafeDismount) gSitMain.getSitService().handleSafeSeatDismount(seat, stopReason == StopReason.DISCONNECT);
 
         pose.remove();
-        if(!stopReason.isUsingEntityTask()) seat.getSeatEntity().remove();
-        else gSitMain.getTaskService().run(() -> seat.getSeatEntity().remove(), seat.getSeatEntity());
+        gSitMain.getTaskService().removeEntity(seat.getSeatEntity());
         Bukkit.getPluginManager().callEvent(new PlayerStopPoseEvent(pose, stopReason));
         poseTime.merge(pose.getPoseType(), seat.getLifetimeInNanoSeconds(), Long::sum);
 

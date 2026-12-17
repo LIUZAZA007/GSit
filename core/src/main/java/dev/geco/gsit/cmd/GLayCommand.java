@@ -22,6 +22,7 @@ public class GLayCommand implements CommandExecutor {
         this.gSitMain = gSitMain;
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, String[] args) {
         if(!(sender instanceof Player player)) {
@@ -35,7 +36,7 @@ public class GLayCommand implements CommandExecutor {
         }
 
         if(!gSitMain.getPoseService().isAvailable()) {
-            gSitMain.getMessageService().sendMessage(sender, "Messages.command-version-error", "%Version%", gSitMain.getVersionManager().getServerVersion());
+            gSitMain.getMessageService().sendMessage(sender, "Messages.command-version-error", "%Version%", gSitMain.getVersionService().getServerVersion());
             return true;
         }
 

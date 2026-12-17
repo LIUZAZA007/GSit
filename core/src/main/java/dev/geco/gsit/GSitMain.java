@@ -16,6 +16,7 @@ import dev.geco.gsit.event.BlockEventHandler;
 import dev.geco.gsit.event.CrawlEventHandler;
 import dev.geco.gsit.event.EntityEventHandler;
 import dev.geco.gsit.event.LegacyPacketHandler;
+import dev.geco.gsit.event.MountEventHandler;
 import dev.geco.gsit.event.PacketHandler;
 import dev.geco.gsit.event.PlayerEventHandler;
 import dev.geco.gsit.event.PlayerSitEventHandler;
@@ -52,6 +53,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.yaml.snakeyaml.Yaml;
 
+import java.io.InputStream;
 import java.util.Map;
 
 public class GSitMain extends JavaPlugin {
@@ -80,15 +82,17 @@ public class GSitMain extends JavaPlugin {
     private GriefPreventionLink griefPreventionLink;
     private PlaceholderAPILink placeholderAPILink;
     private PlotSquaredLink plotSquaredLink;
+    private boolean plotSquaredEnabled;
     private WorldGuardLink worldGuardLink;
     private BStatsMetric bStatsMetric;
+    private volatile String pluginSource;
     private boolean supportsTaskFeature = false;
     private boolean isPaperServer = false;
     private boolean isFoliaServer = false;
 
     public static GSitMain getInstance() { return gSitMain; }
 
-    public VersionService getVersionManager() { return versionService; }
+    public VersionService getVersionService() { return versionService; }
 
     public ConfigService getConfigService() { return configService; }
 
@@ -128,6 +132,8 @@ public class GSitMain extends JavaPlugin {
 
     public PlotSquaredLink getPlotSquaredLink() { return plotSquaredLink; }
 
+    public boolean isPlotSquaredEnabled() { return plotSquaredEnabled; }
+
     public WorldGuardLink getWorldGuardLink() { return worldGuardLink; }
 
     public boolean supportsTaskFeature() { return supportsTaskFeature; }
@@ -165,7 +171,7 @@ public class GSitMain extends JavaPlugin {
     public void onEnable() {
         if(!versionCheck()) return;
 
-        packetHandler = versionService.isNewerOrVersion(26, 1) ? (PacketHandler) versionService.getPackageObjectInstance("event.PacketHandler", this) : new LegacyPacketHandler();
+        packetHandler = versionService.isNewerOrVersion(1, 18) ? (PacketHandler) versionService.getPackageObjectInstance("event.PacketHandler", this) : new LegacyPacketHandler();
         entityUtil = versionService.isNewerOrVersion(1, 18) ? (EntityUtil) versionService.getPackageObjectInstance("util.EntityUtil", this) : new LegacyEntityUtil(this);
 
         loadPluginDependencies();
@@ -223,6 +229,7 @@ public class GSitMain extends JavaPlugin {
         if(worldGuardLink != null) worldGuardLink.unregisterFlagHandlers();
     }
 
+    @SuppressWarnings("deprecation")
     private void setupCommands() {
         getCommand("gsit").setExecutor(new GSitCommand(this));
         getCommand("gsit").setTabCompleter(new GSitTabComplete(this));
@@ -252,9 +259,11 @@ public class GSitMain extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new SitEventHandler(this), this);
         getServer().getPluginManager().registerEvents(new CrawlEventHandler(this), this);
 
-        Listener mcvEntityEventHandler = versionService.isNewerOrVersion(1, 18) ? (Listener) versionService.getPackageObjectInstance("event.EntityEventHandler", this) : null;
-        if(mcvEntityEventHandler == null) mcvEntityEventHandler = (Listener) versionService.getLegacyPackageObjectInstance("event.EntityEventHandler", this);
-        if(mcvEntityEventHandler != null) getServer().getPluginManager().registerEvents(mcvEntityEventHandler, this);
+        Listener mountEventHandler;
+        if(versionService.isNewerOrVersion(1, 20, 5)) mountEventHandler = new MountEventHandler(this);
+        else if(versionService.isNewerOrVersion(1, 20, 3)) mountEventHandler = (Listener) versionService.getLegacyPackageObjectInstance("event.TransitionMountEventHandler", this);
+        else mountEventHandler = (Listener) versionService.getLegacyPackageObjectInstance("event.SpigotMountEventHandler", this);
+        if(mountEventHandler != null) getServer().getPluginManager().registerEvents(mountEventHandler, this);
 
         getServer().getPluginManager().registerEvents(new SpinConfusionEventHandler(this), this);
     }
@@ -311,7 +320,8 @@ public class GSitMain extends JavaPlugin {
         } else placeholderAPILink = null;
 
         plugin = Bukkit.getPluginManager().getPlugin("PlotSquared");
-        if(plugin != null && plugin.isEnabled() && configService.TRUSTED_REGION_ONLY) {
+        plotSquaredEnabled = plugin != null && plugin.isEnabled();
+        if(plotSquaredEnabled && configService.TRUSTED_REGION_ONLY) {
             plotSquaredLink = new PlotSquaredLink(this);
             if(!plotSquaredLink.isPlotSquaredVersionSupported()) plotSquaredLink = null;
         } else plotSquaredLink = null;
@@ -334,8 +344,14 @@ public class GSitMain extends JavaPlugin {
     }
 
     public String getSource() {
-        Map<?, ?> map = (new Yaml()).load(getClassLoader().getResourceAsStream("plugin.yml"));
-        return map.get("source").toString().toLowerCase();
+        String source = pluginSource;
+        if(source != null) return source;
+        try(InputStream inputStream = getClassLoader().getResourceAsStream("plugin.yml")) {
+            Map<?, ?> map = new Yaml().load(inputStream);
+            source = map.get("source").toString().toLowerCase();
+        } catch(Throwable e) { source = "unknown"; }
+        pluginSource = source;
+        return source;
     }
 
     private void setupBStatsMetric() {
